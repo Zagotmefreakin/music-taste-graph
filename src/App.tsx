@@ -793,7 +793,7 @@ function App() {
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between pb-3 border-b border-[var(--border-primary)] gap-3 select-none flex-shrink-0">
           <div className="flex items-baseline gap-4 flex-wrap">
             <h1 className="font-serif text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-              Your music
+              {preset === 'spotify' || preset === '' ? 'Your music' : 'Demo library'}
             </h1>
             {summary && (preset !== 'spotify' || (spotifyStatus.state !== 'access_denied' && spotifyStatus.state !== 'connecting' && spotifyStatus.state !== 'syncing' && spotifyStatus.state !== 'error' && spotifyStatus.state !== 'unauthorized')) && (
               <span className="text-xs text-[var(--text-tertiary)] font-mono">

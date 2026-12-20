@@ -22,7 +22,8 @@ import {
 } from '../../utils/celestialMaterials';
 import { screenToWorld, calculateHyperspaceEase, hitTestUniverse } from './celestialMath';
 import { computeSearchMatches } from './celestialSearch';
-import { getSectorCameraTarget, isSectorId, getSector } from '../../utils/sectors';
+import { getSectorCameraTarget, getUniverseFitTarget, isSectorId, getSector } from '../../utils/sectors';
+import { pickVisibleLabels } from './labelDeclutter';
 
 export type { UniverseSelection };
 
@@ -75,6 +76,13 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
     targetY: 0,
     targetZoom: 0.52,
   });
+
+  // Frame the whole universe until the visitor moves the camera themselves.
+  // Key = what the last fit was computed for (layout + viewport size).
+  const autoFitRef = useRef(true);
+  const lastFitKeyRef = useRef('');
+  // Manual zoom floor: 0.08, or lower when the fit itself needed more room (narrow phones).
+  const minZoomRef = useRef(0.08);
 
   // Drag / pan state
   const isDraggingRef = useRef(false);
@@ -217,6 +225,7 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
   useEffect(() => {
     if (!selection) return;
     hasMovedRef.current = false;
+    autoFitRef.current = false;
 
     if (selection.type === 'genre') {
       triggerHyperspaceTravel(selection.item.x, selection.item.y, 1.15, selection.item.name);
@@ -247,7 +256,9 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
     prevSectorRef.current = activeSector;
 
     if (!universeData.genres || universeData.genres.length === 0) return;
-    const target = getSectorCameraTarget(activeSector, universeData.genres);
+    const canvas = canvasRef.current;
+    const viewport = canvas ? { width: canvas.clientWidth, height: canvas.clientHeight } : undefined;
+    const target = getSectorCameraTarget(activeSector, universeData.genres, viewport);
     triggerHyperspaceTravel(target.x, target.y, target.zoom, target.destName);
   }, [activeSector, universeData.genres, triggerHyperspaceTravel]);
 
@@ -255,11 +266,16 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
   const handleResetUniverse = useCallback(() => {
     onSelect(null);
     if (onSectorChange) onSectorChange('all');
-    triggerHyperspaceTravel(0, 0, 0.52, 'Full Universe');
-  }, [onSelect, onSectorChange, triggerHyperspaceTravel]);
+    const canvas = canvasRef.current;
+    const fit = getUniverseFitTarget(universeData.genres, canvas?.clientWidth ?? 0, canvas?.clientHeight ?? 0);
+    minZoomRef.current = Math.min(0.08, fit.zoom);
+    autoFitRef.current = true;
+    triggerHyperspaceTravel(fit.x, fit.y, fit.zoom, 'Full Universe');
+  }, [onSelect, onSectorChange, triggerHyperspaceTravel, universeData.genres]);
 
   const handleZoom = (delta: number) => {
-    const next = Math.max(0.08, Math.min(3.6, cameraRef.current.targetZoom + delta));
+    autoFitRef.current = false;
+    const next = Math.max(minZoomRef.current, Math.min(3.6, cameraRef.current.targetZoom + delta));
     cameraRef.current.targetZoom = next;
   };
 
@@ -293,6 +309,20 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
       const cam = cameraRef.current;
       const hyper = hyperspaceRef.current;
       const currentHover = hoveredRef.current;
+
+      // Initial framing: fit the full universe to this viewport. Re-runs only when the
+      // layout or viewport size changes, and stops once the visitor pans, zooms or selects.
+      if (autoFitRef.current && !hyper.active && (activeSector ?? 'all') === 'all' && universeData.genres.length > 0) {
+        const fitKey = `${universeData.genres.length}:${universeData.genres[0].x.toFixed(0)}:${width}x${height}`;
+        if (fitKey !== lastFitKeyRef.current) {
+          lastFitKeyRef.current = fitKey;
+          const fit = getUniverseFitTarget(universeData.genres, width, height);
+          cam.x = cam.targetX = fit.x;
+          cam.y = cam.targetY = fit.y;
+          cam.zoom = cam.targetZoom = fit.zoom;
+          minZoomRef.current = Math.min(0.08, fit.zoom);
+        }
+      }
 
       // ============================================================
       // HYPERSPACE TRAVEL MOTION CALCULATION
@@ -565,6 +595,32 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
         });
       }
 
+      // Zoomed out, genre labels are drawn at a fixed minimum screen size, so they can
+      // collide. Keep the labels of the largest systems; the rest appear on zoom-in.
+      const showGenreCounts = width >= 640 || cam.zoom >= 0.5;
+      let visibleGenreLabels: Set<string> | null = null;
+      if (cam.zoom < 0.85) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.font = `600 12px ${FONT_SANS}`;
+        visibleGenreLabels = pickVisibleLabels(
+          universeData.genres.map((g) => ({
+            id: g.id,
+            cx: (g.x - cam.x) * cam.zoom + width / 2,
+            top: (g.y + g.radius - cam.y) * cam.zoom + height / 2 + 4,
+            width: Math.max(ctx.measureText(g.name.toUpperCase()).width, showGenreCounts ? 118 : 0),
+            height: showGenreCounts ? 30 : 16,
+            priority: g.trackCount,
+            force:
+              (selection?.type === 'genre' && selection.item.id === g.id) ||
+              (currentHover?.type === 'genre' && currentHover.item.id === g.id),
+          })),
+          width,
+          height
+        );
+        ctx.restore();
+      }
+
       // 4. Render Genre Systems (Luminous Celestial Cores & Orbiting Subgenres)
       universeData.genres.forEach((genre) => {
         const isGenreSelected = selection?.type === 'genre' && selection.item.id === genre.id;
@@ -596,22 +652,30 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
 
         // Genre System Label & Count (Clean, neutral typography; color comes from star)
         const labelRadius = genre.radius + (isGenreSelected ? 6 : 0);
+        const drawGenreLabel = !visibleGenreLabels || visibleGenreLabels.has(genre.id);
+        if (drawGenreLabel) {
         ctx.save();
         ctx.textAlign = 'center';
-        ctx.font = `600 ${Math.max(12, Math.min(20, 13 + genre.radius * 0.14))}px ${FONT_SANS}`;
+        // Labels live in world space; keep them legible when the camera is zoomed out to fit.
+        // Minimum on-screen sizes: 12px name, 10px count. Unchanged at zoom >= ~1.
+        const z = Math.max(cam.zoom, 0.01);
+        ctx.font = `600 ${Math.max(12, Math.min(20, 13 + genre.radius * 0.14), 12 / z)}px ${FONT_SANS}`;
         ctx.fillStyle = finalDim
           ? (isDark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.22)')
           : isGenreSelected
           ? '#FFFFFF'
           : (isDark ? '#E5E7EB' : '#111215');
-        ctx.fillText(genre.name.toUpperCase(), genre.x, genre.y + labelRadius + 18);
+        ctx.fillText(genre.name.toUpperCase(), genre.x, genre.y + labelRadius + Math.max(18, 16 / z));
 
-        ctx.font = `10px ${FONT_MONO}`;
+        if (showGenreCounts) {
+        ctx.font = `${Math.max(10, 10 / z)}px ${FONT_MONO}`;
         ctx.fillStyle = finalDim
           ? (isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.15)')
           : (isDark ? 'rgba(255,255,255,0.48)' : 'rgba(0,0,0,0.48)');
-        ctx.fillText(`${genre.trackCount} tracks · ${genre.artistCount} artists`, genre.x, genre.y + labelRadius + 31);
+        ctx.fillText(`${genre.trackCount} tracks · ${genre.artistCount} artists`, genre.x, genre.y + labelRadius + Math.max(31, 30 / z));
+        }
         ctx.restore();
+        }
 
         // Level 2+: Subgenres as naturally orbiting planetoids
         if (activeLevel >= 2 || isGenreSelected || viewFilter === 'genres') {
@@ -1028,7 +1092,7 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
       running = false;
       if (reqAnimRef.current) cancelAnimationFrame(reqAnimRef.current);
     };
-  }, [universeData, selection, searchMatches, viewFilter, discoveryFilter, isDark]);
+  }, [universeData, selection, searchMatches, viewFilter, discoveryFilter, isDark, activeSector]);
 
   // Click & Hit-Testing
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1048,6 +1112,7 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
       const dy = e.clientY - dragStartRef.current.y;
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
         hasMovedRef.current = true;
+        autoFitRef.current = false;
       }
       cameraRef.current.targetX -= dx / cameraRef.current.zoom;
       cameraRef.current.targetY -= dy / cameraRef.current.zoom;
@@ -1109,10 +1174,11 @@ export const CelestialUniverseCanvas: React.FC<CelestialUniverseCanvasProps> = (
     const centerX = canvas.clientWidth / 2;
     const centerY = canvas.clientHeight / 2;
 
+    autoFitRef.current = false;
     const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
     const cam = cameraRef.current;
     const oldZoom = cam.targetZoom;
-    const newZoom = Math.max(0.08, Math.min(3.6, oldZoom * zoomFactor));
+    const newZoom = Math.max(minZoomRef.current, Math.min(3.6, oldZoom * zoomFactor));
 
     if (newZoom !== oldZoom) {
       // Keep the world coordinate under the pointer invariant during zoom
