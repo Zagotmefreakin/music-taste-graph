@@ -1,12 +1,25 @@
-# Celestial Music Universe & Taste Graph 🌌🎵
+# SymphonyGraph
 
-An interactive, high-performance deep-space visualization of personal music taste, genre ecosystems, active listening events, and discovery recommendations.
+Explore a music library as a galaxy. Genres become star systems, artists orbit inside them and tracks resolve as you zoom in. A discovery layer suggests music that is nearby, adjacent or far outside your usual taste, and explains each match.
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-music--taste--graph.vercel.app-brightgreen?style=flat-square)](https://music-taste-graph.vercel.app)
-[![Vite](https://img.shields.io/badge/Vite-8.3-blueviolet?style=flat-square&logo=vite)](https://vitejs.dev/)
-[![React](https://img.shields.io/badge/React-19-blue?style=flat-square&logo=react)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
-[![License](https://img.shields.io/badge/License-MIT-gray?style=flat-square)](LICENSE)
+**[Open the live demo](https://music-taste-graph.vercel.app)**. No account needed. Start with a preset or import your own file.
+
+## Try it without Spotify
+
+1. **Presets.** Switch between *Electronic & Club*, *Indie & Alternative* and *Eclectic Mix* from the universe menu.
+2. **Import a file.** Choose **Import** and pick a `.csv` or `.json` file. The importer reads `track` (or `title` or `song`), `artist`, `genre` and `bpm` (or `tempo`). Missing values fall back to "Unknown".
+
+```csv
+track,artist,genre,bpm
+Night Bus,Example Artist,Dubstep,140
+Low Tide,Another Artist,Ambient,
+```
+
+```json
+[{ "track": "Night Bus", "artist": "Example Artist", "genre": "Dubstep", "bpm": 140 }]
+```
+
+3. **Spotify.** **Connect Spotify** works only for accounts on the app's allowlist while it stays in Spotify Development Mode. Other accounts get a clear "Spotify access unavailable" message instead of an empty or fake library. See [Spotify integration](#-spotify-integration-development-mode--data-isolation).
 
 ---
 
@@ -57,7 +70,7 @@ An interactive, high-performance deep-space visualization of personal music tast
 
 ### Spotify Development Mode Limitation
 SymphonyGraph connects to the Spotify Web API using PKCE OAuth. Because the application is currently registered in **Spotify Development Mode**:
-- Spotify Developer policies restrict API access exclusively to Spotify accounts explicitly registered on the application's Developer Dashboard allowlist (Spotify's quota limit of 25 users).
+- Spotify limits Development Mode apps to accounts the developer adds to the app's allowlist in the Developer Dashboard. Spotify sets the size of that list; check its current developer policy.
 - **Non-allowlisted accounts:** Spotify allows users to complete OAuth login, but immediately responds with `HTTP 403 Forbidden` on subsequent authenticated API requests (`/v1/me`, `/v1/me/top/tracks`, player status, and recently played tracks).
 - **Application UX:** SymphonyGraph explicitly classifies HTTP 403 responses as `access_denied` ("Spotify access unavailable"), halts all background polling to avoid rate-limiting or wasteful requests, and renders an informative status message. It does **not** falsely present a failed sync as "Synced" or as an empty library.
 
@@ -86,14 +99,14 @@ Visitors who are not on the Spotify Developer allowlist can fully explore the pl
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js (v18 or newer recommended)
+- Node.js 20.19+ or 22.12+ (required by Vite 8)
 - npm or yarn
 
 ### Installation
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/Itachi0099/music-taste-graph.git
+   git clone https://github.com/Zagotmefreakin/music-taste-graph.git
    cd music-taste-graph
    ```
 
@@ -121,7 +134,7 @@ Visitors who are not on the Spotify Developer allowlist can fully explore the pl
 
 - `npm run dev`: Starts the Vite client development server.
 - `npm run build`: Compiles TypeScript and builds the production client with Vite.
-- `npm test`: Runs the automated test suite (16 unit and regression tests for Spotify error classification, 403 handling, and isolation).
+- `npm test`: Runs the automated test suite (95 tests on 2026-12-20, covering Spotify error classification, 403 handling, account isolation, genre mapping and reduced motion).
 - `npm run lint`: Runs Oxlint across all TypeScript and React source files.
 - `npm run server`: Runs the local Express server for Spotify authentication endpoints.
 - `npm run dev:all`: Starts both backend server and Vite client concurrently.
@@ -143,4 +156,4 @@ Or connect the GitHub repository directly to Vercel. Static assets are served fr
 
 ## 📄 License
 
-MIT License © [Itachi0099](https://github.com/Itachi0099)
+MIT License © Manan ([@Zagotmefreakin](https://github.com/Zagotmefreakin), formerly Itachi0099)
