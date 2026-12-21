@@ -85,15 +85,73 @@ export function getSector(id: string): SectorDefinition {
   return SECTOR_DEFINITIONS.all;
 }
 
+/** Default zoom for the full universe when the layout already fits or the viewport is unknown. */
+export const FULL_UNIVERSE_ZOOM = 0.52;
+/** Furthest the automatic fit zooms out (narrow phones need more than the 0.08 manual floor). */
+export const MIN_FIT_ZOOM = 0.03;
+
+/** Screen-space room the fit keeps free: HUD chips above, zoom controls below, label text at the sides. */
+export interface FitInsets {
+  top: number;
+  bottom: number;
+  side: number;
+}
+export const DEFAULT_FIT_INSETS: FitInsets = { top: 72, bottom: 44, side: 56 };
+
+/**
+ * Frames every genre system (sun and orbiting subgenres) inside the viewport,
+ * leaving screen-space insets for the overlay controls and the labels drawn
+ * under each sun. Never zooms in past FULL_UNIVERSE_ZOOM, so small libraries
+ * keep the original framing.
+ */
+export function getUniverseFitTarget(
+  genreSystems: UniverseGenreSystem[],
+  viewportWidth: number,
+  viewportHeight: number,
+  insets: FitInsets = DEFAULT_FIT_INSETS
+): { x: number; y: number; zoom: number } {
+  if (genreSystems.length === 0 || viewportWidth <= 0 || viewportHeight <= 0) {
+    return { x: 0, y: 0, zoom: FULL_UNIVERSE_ZOOM };
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const include = (x: number, y: number, r: number) => {
+    minX = Math.min(minX, x - r); maxX = Math.max(maxX, x + r);
+    minY = Math.min(minY, y - r); maxY = Math.max(maxY, y + r);
+  };
+  for (const g of genreSystems) {
+    include(g.x, g.y, g.radius);
+    for (const s of g.subgenres) include(s.x, s.y, 12);
+  }
+  const usableW = Math.max(40, viewportWidth - insets.side * 2);
+  const usableH = Math.max(40, viewportHeight - insets.top - insets.bottom);
+  const spanX = Math.max(1, maxX - minX);
+  const spanY = Math.max(1, maxY - minY);
+  const zoom = Math.max(
+    MIN_FIT_ZOOM,
+    Math.min(FULL_UNIVERSE_ZOOM, Number(Math.min(usableW / spanX, usableH / spanY).toFixed(3)))
+  );
+  // Centre the content in the usable band, not the whole canvas.
+  const bandShiftPx = (insets.top - insets.bottom) / 2;
+  return {
+    x: Math.round((minX + maxX) / 2),
+    y: Math.round((minY + maxY) / 2 - bandShiftPx / zoom),
+    zoom,
+  };
+}
+
 /**
  * Computes spatial camera focus target (centroid and zoom) for a sector view
  */
 export function getSectorCameraTarget(
   sectorId: SectorId | string,
-  genreSystems: UniverseGenreSystem[]
+  genreSystems: UniverseGenreSystem[],
+  viewport?: { width: number; height: number }
 ): { x: number; y: number; zoom: number; destName: string } {
   if (sectorId === 'all' || !isSectorId(sectorId)) {
-    return { x: 0, y: 0, zoom: 0.52, destName: 'Full Universe' };
+    if (viewport) {
+      return { ...getUniverseFitTarget(genreSystems, viewport.width, viewport.height), destName: 'Full Universe' };
+    }
+    return { x: 0, y: 0, zoom: FULL_UNIVERSE_ZOOM, destName: 'Full Universe' };
   }
 
   const sector = SECTOR_DEFINITIONS[sectorId];
